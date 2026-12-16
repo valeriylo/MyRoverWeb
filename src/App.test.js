@@ -8,14 +8,14 @@ const button = name => screen.getByRole('button', { name });
 
 function fixture(mode = 'new') {
   const sent = [];
-  const protocol = async () => new DataView(Uint8Array.from([82, 86, 51, 58, 49]).buffer);
+  const protocol = async () => new DataView(Uint8Array.from([82, 86, 51, 58, mode === 'v1' ? 49 : 50]).buffer);
   const characteristic = {
     uuid: uuid('2a60'), properties: { write: true },
     writeValue: jest.fn(async value => { sent.push([...value]); }),
     readValue: mode === 'cached' ? protocol : async () => new DataView(new ArrayBuffer(1)),
   };
   const channels = [characteristic];
-  if (mode === 'new') channels.push({ uuid: uuid('2a61'), readValue: protocol });
+  if (mode === 'new' || mode === 'v1') channels.push({ uuid: uuid('2a61'), readValue: protocol });
   const getPrimaryService = jest.fn(async () => ({ getCharacteristics: async () => channels }));
   const device = Object.assign(new EventTarget(), {
     name: 'Rover Toy 018',
@@ -38,7 +38,7 @@ test('connects at normal speed, switches all modes and stops on release before d
   fireEvent.click(button('Быстрый'));
   fireEvent.click(button('Спорт'));
   fireEvent.click(button('Обычный'));
-  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.click(screen.getByRole('switch', { name: 'Фары' }));
   fireEvent.pointerDown(button('Вперёд'));
   expect(button('Спорт')).toBeDisabled();
   await waitFor(() => expect(sent.slice(3, 8)).toEqual([[17], [18], [16], [3], [4, 165]]));
@@ -53,6 +53,55 @@ test('reads the version via the old control UUID if the phone cached the service
   const { device } = fixture('cached');
   const link = await connectToRover(device);
   expect(link.supportsSpeed).toBe(true);
+  expect(link.supportsHazard).toBe(true);
+});
+
+test('switches effects without changing the remembered headlights or starting motion', async () => {
+  const { sent } = fixture();
+  render(<App />);
+  fireEvent.click(button('Найти ровер'));
+  const light = await screen.findByRole('switch', { name: 'Фары' });
+  const hazard = screen.getByRole('switch', { name: 'Аварийка' });
+  const holiday = screen.getByRole('switch', { name: 'Новогодний' });
+  fireEvent.click(light);
+  fireEvent.click(hazard);
+  expect(light).toHaveAttribute('aria-checked', 'false');
+  fireEvent.click(holiday);
+  expect(hazard).toHaveAttribute('aria-checked', 'false');
+  expect(holiday).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(holiday);
+  expect(light).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(light);
+  fireEvent.click(hazard);
+  fireEvent.click(hazard);
+  expect(light).toHaveAttribute('aria-checked', 'false');
+  fireEvent.click(holiday);
+  fireEvent.click(light);
+  expect(holiday).toHaveAttribute('aria-checked', 'false');
+  await waitFor(() => expect(sent.slice(3)).toEqual([[3],[32],[34],[33],[6],[32],[33],[34],[3]]));
+});
+
+test('RV3:1 keeps its three speeds and original light control without unsupported commands', async () => {
+  const { sent } = fixture('v1');
+  render(<App />);
+  fireEvent.click(button('Найти ровер'));
+  await screen.findByText('Rover Toy 018');
+  expect(screen.getAllByRole('switch')).toHaveLength(1);
+  fireEvent.click(button('Спорт'));
+  fireEvent.click(screen.getByRole('switch', { name: 'Фары' }));
+  await waitFor(() => expect(sent).toEqual([[0],[16],[6],[18],[3]]));
+});
+
+test('browsers without BLE offer a clean link without launch parameters', async () => {
+  Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined });
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  window.history.replaceState({}, '', '/MyRoverWeb/?start=private#tgWebAppData=secret');
+  render(<App />);
+  fireEvent.click(button('Скопировать ссылку'));
+  await screen.findByText('Ссылка скопирована');
+  expect(writeText).toHaveBeenCalledWith(window.location.origin + '/MyRoverWeb/');
+  window.history.replaceState({}, '', '/');
 });
 
 test('legacy devices see no speed commands or repeats', async () => {

@@ -11,13 +11,14 @@ constexpr char kName[] = "Rover Toy 018";
 constexpr char kService[] = "0000170d-0018-1000-8000-00805f9b34fb";
 constexpr char kControl[] = "00002a60-0018-1000-8000-00805f9b34fb";
 constexpr char kVersion[] = "00002a61-0018-1000-8000-00805f9b34fb";
-constexpr char kProtocol[] = "RV3:1";
+constexpr char kProtocol[] = "RV3:2";
 constexpr uint8_t kPins[] = {7, 5, 1, 0};
 constexpr uint8_t kLight = 10;
+constexpr uint8_t kLightChannel = 4; // timer 2, separate from both motor timers
 
 struct Outputs {
   void pwm(uint8_t channel, uint16_t duty) { ledcWrite(channel, duty); }
-  void light(bool on) { digitalWrite(kLight, on ? HIGH : LOW); }
+  void light(uint16_t brightness) { ledcWrite(kLightChannel, brightness); }
 };
 
 Outputs outputs;
@@ -55,6 +56,18 @@ class Connections : public BLEServerCallbacks {
 };
 
 class Commands : public BLECharacteristicCallbacks {
+  void onRead(BLECharacteristic* control, esp_ble_gatts_cb_param_t*) override {
+    // A diagnostic read after a light command samples the actual LEDC duty.
+    // The mobile remote never polls while driving.
+    const std::string last = control->getValue();
+    if (last.empty()) return;
+    const uint8_t command = last[0];
+    if (command != 3 && command != 6 && (command < 0x20 || command > 0x22)) return;
+    const uint32_t duty = ledcRead(kLightChannel);
+    uint8_t sample[] = {command, uint8_t(duty), uint8_t(duty >> 8)};
+    control->setValue(sample, sizeof(sample));
+  }
+
   void onWrite(BLECharacteristic* control, esp_ble_gatts_cb_param_t* event) override {
     const std::string packet = control->getValue();
     {
@@ -70,7 +83,7 @@ class Commands : public BLECharacteristicCallbacks {
 
 void setup() {
   pinMode(kLight, OUTPUT);
-  outputs.light(false);
+  digitalWrite(kLight, LOW);
   for (uint8_t pin : kPins) {
     pinMode(pin, OUTPUT);
     digitalWrite(pin, LOW);
@@ -82,6 +95,9 @@ void setup() {
     ledcAttachPin(kPins[channel], channel);
     outputs.pwm(channel, 0);
   }
+  if (!ledcSetup(kLightChannel, 20000, 10)) return;
+  ledcAttachPin(kLight, kLightChannel);
+  outputs.light(0);
 
   BLEDevice::init(kName);
   BLEDevice::setCustomGapHandler(onGap);

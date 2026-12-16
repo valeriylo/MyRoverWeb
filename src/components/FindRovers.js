@@ -49,6 +49,30 @@ function RoverDrawing() {
   );
 }
 
+function BrowserHint() {
+  const [copied, setCopied] = useState(false);
+  // Telegram may include private launch parameters. Only copy the page URL.
+  const url = window.location.origin + window.location.pathname;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      document.getElementById('remote-url').select();
+    }
+  }
+  return (
+    <>
+      <p className="hint">Здесь нет доступа к Bluetooth. Скопируйте ссылку и откройте её в Bluefy на iPhone или в Chrome на Android и компьютере.</p>
+      <input className="remote-url" id="remote-url" aria-label="Ссылка на пульт" readOnly
+        value={url} onFocus={event => event.target.select()} />
+      <button className="connect" onClick={copy} aria-live="polite">
+        {copied ? 'Ссылка скопирована' : 'Скопировать ссылку'}
+      </button>
+    </>
+  );
+}
+
 export default function FindRovers() {
   const [rover, setRover] = useState(null);
   const [lastDevice, setLastDevice] = useState(null);
@@ -88,24 +112,22 @@ export default function FindRovers() {
     <section className="pair">
       <RoverDrawing />
       <h1>Пульт ровера</h1>
-      <p className="hint">
-        {supported
-          ? 'Включите ровер и выберите его в списке устройств Bluetooth.'
-          : 'Для связи по Bluetooth откройте эту страницу в Bluefy на iPhone или в Chrome на Android и компьютере.'}
-      </p>
-      {notice && <p className="notice" role="alert">{notice}</p>}
-      <button className="connect" disabled={busy || !supported} onClick={() => connect(lastDevice)}>
-        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m5.5 6 13 11-6.5 5V2l6.5 5-13 11" stroke="currentColor"
-            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        </svg>
-        {busy ? 'Подключение…' : lastDevice ? 'Подключить ' + lastDevice.name : 'Найти ровер'}
-      </button>
-      {lastDevice && (
-        <button className="pick-another" disabled={busy} onClick={() => connect()}>
-          Найти другой ровер
+      {!supported ? <BrowserHint /> : <>
+        <p className="hint">Включите ровер и выберите его в списке устройств Bluetooth.</p>
+        {notice && <p className="notice" role="alert">{notice}</p>}
+        <button className="connect" disabled={busy} onClick={() => connect(lastDevice)}>
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5.5 6 13 11-6.5 5V2l6.5 5-13 11" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          </svg>
+          {busy ? 'Подключение…' : lastDevice ? 'Подключить ' + lastDevice.name : 'Найти ровер'}
         </button>
-      )}
+        {lastDevice && (
+          <button className="pick-another" disabled={busy} onClick={() => connect()}>
+            Найти другой ровер
+          </button>
+        )}
+      </>}
     </section>
   );
 }

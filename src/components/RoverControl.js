@@ -8,14 +8,20 @@ const arrows = [
   { name: 'Вправо', command: 0x01, rotation: 90, area: 'right' },
   { name: 'Назад', command: 0x05, rotation: 180, area: 'down' },
 ];
+const lightModes = [
+  { id: 'steady', name: 'Фары', path: 'M14 6C30 6 30 22 14 22Q10 14 14 6ZM3 8h5m-6 6h5m-4 6h5' },
+  { id: 'hazard', name: 'Аварийка', path: 'M14 3 26 24H2ZM14 11l4.5 8h-9Z' },
+  { id: 'holiday', name: 'Новогодний', path: 'M14 2 7 11h3.5L5 17.5h4L3.5 23h21L19 17.5h4L17.5 11H21ZM14 23v3' },
+];
 
 export default function RoverControl({ rover, onClose }) {
-  const { device, supportsSpeed } = rover;
+  const { device, supportsSpeed, supportsHazard } = rover;
   const controller = useRef(null);
   const held = useRef(null);
   const [direction, setDirection] = useState(null);
   const [speed, setSpeed] = useState(0);
   const [light, setLight] = useState(false);
+  const [effect, setEffect] = useState(null);
   const [closing, setClosing] = useState(false);
 
   const stop = useCallback(() => {
@@ -101,6 +107,22 @@ export default function RoverControl({ rover, onClose }) {
   }
 
   const busy = Boolean(direction) || closing;
+  // Keep the steady light setting while the firmware pulses the shared LEDs.
+  const activeLight = effect || (light ? 'steady' : null);
+  function toggleLight(id) {
+    if (held.current || !controller.current) return;
+    const on = activeLight !== id;
+    if (id === 'steady') {
+      controller.current.setLight(on);
+      setLight(on);
+      setEffect(null);
+    } else {
+      if (id === 'hazard') controller.current.setHazard(on);
+      else controller.current.setHoliday(on);
+      setEffect(on ? id : null);
+    }
+  }
+
   return (
     <section className="remote">
       <header className="device">
@@ -166,19 +188,19 @@ export default function RoverControl({ rover, onClose }) {
         <p className="hint">Удерживайте стрелку для движения</p>
       </div>
 
-      <button className="headlights" role="switch" aria-checked={light} disabled={busy}
-        onClick={() => {
-          if (held.current || !controller.current) return;
-          controller.current.setLight(!light);
-          setLight(!light);
-        }}>
-        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-          <path d="M14 6C30 6 30 22 14 22Q10 14 14 6ZM3 8h5m-6 6h5m-4 6h5"
-            stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-        </svg>
-        Фары
-        <span className="toggle" aria-hidden="true" />
-      </button>
+      <div className={supportsHazard ? 'lights' : undefined} role="group" aria-label="Свет">
+        {(supportsHazard ? lightModes : lightModes.slice(0, 1)).map(({ id, name, path }) => (
+          <button key={id} className={`headlights ${id}`} role="switch"
+            aria-checked={activeLight === id} disabled={busy} onClick={() => toggleLight(id)}>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <path d={path} stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
+                strokeLinejoin="round" fill="none" />
+            </svg>
+            {name}
+            {!supportsHazard && <span className="toggle" aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

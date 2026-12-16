@@ -11,6 +11,18 @@
 .rover-art { display: block; width: 92%; margin: 0 auto 14px; }
 .pair h1 { font-size: 34px; letter-spacing: -1.2px; line-height: 1.1; }
 .pair .hint { max-width: 300px; margin: 12px auto 0; }
+.remote-url {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+}
+.remote-url + .connect { margin-top: 12px; }
 .notice { margin-top: 16px; font-size: 14px; color: #a43c19; }
 
 .connect {
@@ -216,6 +228,45 @@
 .headlights[aria-checked="true"] { background: #fff5ce; }
 .headlights[aria-checked="true"] .toggle { background: var(--yellow); }
 .headlights[aria-checked="true"] .toggle::before { transform: translateX(20px); }
+
+.lights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  container-type: inline-size;
+}
+
+.lights .headlights {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 0;
+  border-radius: 15px;
+  font-size: 13px;
+  font-size: clamp(10px, 4.55cqi, 14px);
+}
+
+.lights svg { width: 24px; height: 24px; }
+.lights .headlights[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--yellow); }
+.lights .hazard[aria-checked="true"] {
+  background: #ffebe7;
+  color: #a12a1b;
+  box-shadow: inset 0 0 0 2px #ec4939;
+}
+
+.lights .holiday[aria-checked="true"] {
+  background: #e2f7ee;
+  color: #146347;
+  box-shadow: inset 0 0 0 2px #1aaa74;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hazard[aria-checked="true"] svg { animation: hazard-pulse 800ms ease-in-out infinite; }
+  @keyframes hazard-pulse {
+    0%, 22.5% { opacity: 1; }
+    65%, 98% { opacity: .25; }
+  }
+}
 
 @media (max-width: 480px), (max-height: 740px) {
   :root { background: white; }

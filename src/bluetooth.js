@@ -40,14 +40,16 @@ async function write(characteristic, bytes) {
   }
 }
 
-async function hasProtocol(characteristic) {
-  if (!characteristic?.readValue) return false;
+async function readProtocol(characteristic) {
+  if (!characteristic?.readValue) return 0;
   try {
     const view = await characteristic.readValue();
-    return view.byteLength === 5 &&
-      [82, 86, 51, 58, 49].every((byte, i) => view.getUint8(i) === byte); // RV3:1
+    if (view.byteLength !== 5) return 0;
+    const version = String.fromCharCode(...Array.from({ length: 5 }, (_, i) => view.getUint8(i)));
+    if (version === 'RV3:2') return 2;
+    return version === 'RV3:1' ? 1 : 0;
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -65,17 +67,18 @@ export async function connectToRover(device) {
     await write(characteristic, [0]);
     // A phone may cache the old service. New firmware also returns its
     // version on a read of the original control characteristic after STOP.
-    const supportsSpeed = await hasProtocol(find('2a61')) || await hasProtocol(characteristic);
+    const protocol = await readProtocol(find('2a61')) || await readProtocol(characteristic);
+    const supportsSpeed = protocol > 0;
     if (supportsSpeed) await write(characteristic, [0x10]);
     await write(characteristic, [6]);
-    return { device, characteristic, supportsSpeed };
+    return { device, characteristic, supportsSpeed, supportsHazard: protocol === 2 };
   } catch (error) {
     if (device.gatt?.connected) device.gatt.disconnect();
     throw error;
   }
 }
 
-export function createController({ characteristic, supportsSpeed }, onError) {
+export function createController({ characteristic, supportsSpeed, supportsHazard }, onError) {
   let closed = false;
   let timer;
   let hold = null;
@@ -135,6 +138,8 @@ export function createController({ characteristic, supportsSpeed }, onError) {
       if (!hold && supportsSpeed && [0, 1, 2].includes(index)) send([0x10 + index]);
     },
     setLight(on) { send([on ? 3 : 6]); },
+    setHazard(on) { if (supportsHazard) send([on ? 0x20 : 0x21]); },
+    setHoliday(on) { if (supportsHazard) send([on ? 0x22 : 0x21]); },
     dispose() {
       if (closed) return;
       if (hold) stop();
