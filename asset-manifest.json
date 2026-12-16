@@ -1,0 +1,12 @@
+{
+  "files": {
+    "main.css": "/MyRoverWeb/static/css/main.e066544f.css",
+    "main.js": "/MyRoverWeb/static/js/main.b3bb8f2c.js",
+    "static/js/206.4b307eb0.chunk.js": "/MyRoverWeb/static/js/206.4b307eb0.chunk.js",
+    "index.html": "/MyRoverWeb/index.html"
+  },
+  "entrypoints": [
+    "static/css/main.e066544f.css",
+    "static/js/main.b3bb8f2c.js"
+  ]
+}

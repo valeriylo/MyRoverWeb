@@ -1,0 +1,9 @@
+{
+  "short_name": "Ровер",
+  "name": "Пульт ровера",
+  "icons": [{ "src": "rover.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "start_url": ".",
+  "display": "standalone",
+  "theme_color": "#f5f5f2",
+  "background_color": "#f5f5f2"
+}
