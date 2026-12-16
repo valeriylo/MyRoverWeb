@@ -2,7 +2,7 @@
   "name": "my_rover_web",
   "version": "0.1.0",
   "private": true,
-  "homepage": "https://MaxiEnergy.github.io/MyRoverWeb",
+  "homepage": "https://valeriylo.github.io/MyRoverWeb",
   "dependencies": {
     "@testing-library/jest-dom": "^5.17.0",
     "@testing-library/react": "^13.4.0",

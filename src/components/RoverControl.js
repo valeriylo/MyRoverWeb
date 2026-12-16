@@ -1,173 +1,184 @@
-import React, { useState, useEffect } from 'react';
-import { sendCommand } from '../bluetooth';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createController } from '../bluetooth';
 
-const RoverControl = ({ rover }) => {
-  const { characteristic } = rover;
-  const [lightOn, setLightOn] = useState(false);
-  const [bubbleDirection, setBubbleDirection] = useState({ x: 0, y: -1 }); // По умолчанию вверх
-  const [bubbleSpeedMultiplier, setBubbleSpeedMultiplier] = useState(1);
+const speeds = ['Обычный', 'Быстрый', 'Спорт'];
+const arrows = [
+  { name: 'Вперёд', command: 0x04, rotation: 0, area: 'up' },
+  { name: 'Влево', command: 0x02, rotation: -90, area: 'left' },
+  { name: 'Вправо', command: 0x01, rotation: 90, area: 'right' },
+  { name: 'Назад', command: 0x05, rotation: 180, area: 'down' },
+];
+
+export default function RoverControl({ rover, onClose }) {
+  const { device, supportsSpeed } = rover;
+  const controller = useRef(null);
+  const held = useRef(null);
+  const [direction, setDirection] = useState(null);
+  const [speed, setSpeed] = useState(0);
+  const [light, setLight] = useState(false);
+  const [closing, setClosing] = useState(false);
+
+  const stop = useCallback(() => {
+    held.current = null;
+    setDirection(null);
+    return controller.current?.stop();
+  }, []);
+
+  const finish = useCallback(message => {
+    if (!controller.current) return;
+    controller.current = null;
+    held.current = null;
+    onClose(message);
+    if (device.gatt.connected) device.gatt.disconnect();
+  }, [device, onClose]);
 
   useEffect(() => {
-    // Настройка анимации пузырьков
-    const canvas = document.getElementById('bubbles-canvas');
-    const ctx = canvas.getContext('2d');
-    let bubbles = [];
-
-    const resizeCanvas = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+    const driver = createController(rover, () => {
+      if (controller.current === driver) finish('Команда не прошла. Проверьте ровер и подключитесь снова.');
+    });
+    controller.current = driver;
+    const disconnected = () => finish('Связь с ровером прервана.');
+    const cancel = () => {
+      if (held.current) stop();
+    };
+    const release = event => {
+      const active = held.current;
+      if (!active) return;
+      if (event.type === 'keyup'
+        ? active.key === event.key
+        : !active.key && active.pointerId === event.pointerId) stop();
     };
 
-    const createBubbles = () => {
-      const count = 60;
-      bubbles = [];
-      for (let i = 0; i < count; i++) {
-        bubbles.push({
-          x: Math.random() * canvas.width,
-          y: Math.random() * canvas.height,
-          radius: Math.random() * 10 + 5,
-          speed: Math.random() * 2 + 0.5,
-          opacity: Math.random() * 0.3 + 0.2
-        });
-      }
-    };
-
-    const animate = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      bubbles.forEach(bubble => {
-        // Обновляем координаты в зависимости от направления и скорости
-        bubble.x += bubbleDirection.x * bubble.speed * bubbleSpeedMultiplier;
-        bubble.y += bubbleDirection.y * bubble.speed * bubbleSpeedMultiplier;
-
-        // Зацикливание движения пузырьков
-        if (bubble.y < -bubble.radius) bubble.y = canvas.height + bubble.radius;
-        if (bubble.y > canvas.height + bubble.radius) bubble.y = -bubble.radius;
-        if (bubble.x < -bubble.radius) bubble.x = canvas.width + bubble.radius;
-        if (bubble.x > canvas.width + bubble.radius) bubble.x = -bubble.radius;
-
-        ctx.beginPath();
-        ctx.arc(bubble.x, bubble.y, bubble.radius, 0, 2 * Math.PI);
-        ctx.fillStyle = `rgba(255, 182, 193, ${bubble.opacity})`; // Цвета пастельных оттенков
-        ctx.fill();
-      });
-      requestAnimationFrame(animate);
-    };
-
-    resizeCanvas();
-    createBubbles();
-    animate();
-
-    window.addEventListener('resize', resizeCanvas);
+    device.addEventListener('gattserverdisconnected', disconnected);
+    if (!device.gatt.connected) disconnected();
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('keyup', release, true);
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pagehide', cancel);
+    document.addEventListener('visibilitychange', cancel);
     return () => {
-      window.removeEventListener('resize', resizeCanvas);
+      device.removeEventListener('gattserverdisconnected', disconnected);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('keyup', release, true);
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('pagehide', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+      if (held.current) driver.stop();
+      held.current = null;
+      controller.current = null;
+      driver.dispose();
     };
-  }, [bubbleDirection, bubbleSpeedMultiplier]);
+  }, [device, finish, rover, stop]);
 
-  const handlePointerDown = async (command) => {
-    if (!characteristic) {
-      console.error('Характеристика не найдена');
-      return;
-    }
-    try {
-      await sendCommand(characteristic, command);
-    } catch (error) {
-      console.error('Ошибка отправки команды:', error);
-    }
+  async function disconnect() {
+    setClosing(true);
+    if (await stop()) finish();
+  }
 
-    // Устанавливаем направление пузырьков в зависимости от команды
-    switch (command) {
-      case 0x04: // Forward
-        setBubbleDirection({ x: 0, y: -1 });
-        setBubbleSpeedMultiplier(3);
-        break;
-      case 0x05: // Backward
-        setBubbleDirection({ x: 0, y: 1 });
-        setBubbleSpeedMultiplier(1);
-        break;
-      case 0x02: // Left
-        setBubbleDirection({ x: -1, y: 0 });
-        setBubbleSpeedMultiplier(1);
-        break;
-      case 0x01: // Right
-        setBubbleDirection({ x: 1, y: 0 });
-        setBubbleSpeedMultiplier(1);
-        break;
-      default:
-        setBubbleSpeedMultiplier(1);
-        break;
+  function start(event, command) {
+    if (event.type === 'keydown' && event.key !== ' ' && event.key !== 'Enter') return;
+    if (event.isPrimary === false || event.button > 0) return;
+    event.preventDefault();
+    if (event.repeat || held.current || closing || document.hidden || !controller.current) return;
+    if (event.type === 'pointerdown') {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
     }
-  };
+    held.current = { pointerId: event.pointerId, key: event.key, target: event.currentTarget };
+    setDirection(command);
+    controller.current.start(command);
+  }
 
-  const handlePointerUp = async () => {
-    if (!characteristic) {
-      console.error('Характеристика не найдена');
-      return;
-    }
-    try {
-      await sendCommand(characteristic, 0);
-    } catch (error) {
-      console.error('Ошибка отправки команды:', error);
-    }
+  // Touch capture keeps the press on its original element even after sliding off.
+  function checkPointer(event) {
+    const active = held.current;
+    if (!active || active.key || active.pointerId !== event.pointerId) return;
+    const { left, right, top, bottom } = active.target.getBoundingClientRect();
+    if (event.type !== 'pointermove' || event.buttons === 0
+      || event.clientX < left || event.clientX > right
+      || event.clientY < top || event.clientY > bottom) stop();
+  }
 
-    // Сбрасываем скорость пузырьков на стандартную
-    setBubbleSpeedMultiplier(1);
-  };
-
-  const toggleLight = async () => {
-    if (!characteristic) {
-      console.error('Характеристика не найдена');
-      return;
-    }
-    const command = lightOn ? 6 : 3;
-    try {
-      await sendCommand(characteristic, command);
-      setLightOn(!lightOn);
-    } catch (error) {
-      console.error('Ошибка отправки команды:', error);
-    }
-  };
-
-  const controlButton = (icon, command, tooltip) => (
-    <button
-      className="control-button"
-      title={tooltip}
-      onPointerDown={() => handlePointerDown(command)}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerUp}
-    >
-      <span className="material-icons">{icon}</span>
-    </button>
-  );
-
+  const busy = Boolean(direction) || closing;
   return (
-    <div className="rover-control">
-      <canvas id="bubbles-canvas"></canvas>
-      <div className="controls-container">
-        <h1 className="rover-title">Управление Ровером {rover.roverNumber}</h1>
-        <div className="controls-grid">
-          <div style={{ gridColumn: "2 / 4", gridRow: "1" }}>
-            {controlButton('arrow_upward', 0x04, 'Forward')}
-          </div>
-          <div style={{ gridColumn: "1", gridRow: "2" }}>
-            {controlButton('arrow_back', 0x02, 'Left')}
-          </div>
-          <div style={{ gridColumn: "4", gridRow: "2" }}>
-            {controlButton('arrow_forward', 0x01, 'Right')}
-          </div>
-          <div style={{ gridColumn: "2 / 4", gridRow: "3" }}>
-            {controlButton('arrow_downward', 0x05, 'Backward')}
-          </div>
-          <div className="light-control">
-            <button className="light-button" onClick={toggleLight}>
-              <span className="material-icons">
-                {lightOn ? 'lightbulb' : 'lightbulb_outline'}
-              </span>
-            </button>
-          </div>
+    <section className="remote">
+      <header className="device">
+        <div className="rover-face" aria-hidden="true" />
+        <div className="device-info">
+          <h1>{device.name}</h1>
+          <p role="status">{closing ? 'Отключение…' : 'Подключён'}</p>
         </div>
-      </div>
-    </div>
-  );
-};
+        <button className="exit" aria-label="Отключиться" disabled={busy} onClick={disconnect}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M12 2v9m5-6a9 9 0 1 1-10 0" fill="none"
+              stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
+      </header>
 
-export default RoverControl;
+      <div className="speeds" role="group" aria-label="Скорость">
+        <h2>Скорость</h2>
+        <div className="selector">
+          {speeds.map((label, index) => (
+            <button key={label} aria-pressed={speed === index}
+              disabled={busy || (!supportsSpeed && index !== 0)}
+              onClick={() => {
+                if (held.current || !controller.current || speed === index) return;
+                controller.current.setSpeed(index);
+                setSpeed(index);
+              }}>
+              <svg width="29" height="12" viewBox="0 0 29 12" aria-hidden="true">
+                {[0, 1, 2].map(n => (
+                  <path key={n} d="M5 0h6L6 12H0z" transform={`translate(${9 * n} 0)`}
+                    fill="currentColor" opacity={n <= index ? 1 : 0.18} />
+                ))}
+              </svg>
+              {label}
+            </button>
+          ))}
+        </div>
+        {!supportsSpeed && <p className="legacy">Для смены скорости обновите прошивку ровера.</p>}
+      </div>
+
+      <div className="drive">
+        <div className="pad" role="group" aria-label="Движение" onContextMenu={event => event.preventDefault()}>
+          {arrows.map(({ name, command, rotation, area }) => (
+            <button key={name} className="arrow" style={{ gridArea: area }}
+              aria-label={name} aria-pressed={direction === command} disabled={closing}
+              onPointerDown={event => start(event, command)}
+              onPointerMove={checkPointer} onPointerLeave={checkPointer}
+              onLostPointerCapture={checkPointer}
+              onKeyDown={event => start(event, command)}
+              onBlur={event => { if (held.current?.target === event.currentTarget) stop(); }}>
+              <svg viewBox="0 0 36 36" aria-hidden="true">
+                <path d="M18 30V6m-11 11L18 6l11 11" transform={`rotate(${rotation} 18 18)`}
+                  fill="none" stroke="currentColor" strokeWidth="3.8"
+                  strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          ))}
+          <button className="stop" aria-label="Стоп" disabled={closing}
+            onPointerDown={stop} onClick={event => { if (event.detail === 0) stop(); }}>
+            Стоп
+          </button>
+        </div>
+        <p className="hint">Удерживайте стрелку для движения</p>
+      </div>
+
+      <button className="headlights" role="switch" aria-checked={light} disabled={busy}
+        onClick={() => {
+          if (held.current || !controller.current) return;
+          controller.current.setLight(!light);
+          setLight(!light);
+        }}>
+        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M14 6C30 6 30 22 14 22Q10 14 14 6ZM3 8h5m-6 6h5m-4 6h5"
+            stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+        </svg>
+        Фары
+        <span className="toggle" aria-hidden="true" />
+      </button>
+    </section>
+  );
+}

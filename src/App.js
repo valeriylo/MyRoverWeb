@@ -2,12 +2,10 @@ import React from 'react';
 import FindRovers from './components/FindRovers';
 import './App.css';
 
-function App() {
+export default function App() {
   return (
-    <div className="App">
+    <main className="console">
       <FindRovers />
-    </div>
+    </main>
   );
 }
-
-export default App;
